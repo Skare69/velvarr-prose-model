@@ -1,0 +1,7 @@
+# Training and export outputs: never committed.
+.venv/
+runs/
+models/
+__pycache__/
+*.pyc
+eval-output.log

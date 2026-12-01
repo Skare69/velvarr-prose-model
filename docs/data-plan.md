@@ -1,0 +1,141 @@
+# Prose training data plan
+
+Recipe for the training data of the natural-language search model
+(card VELV-309). The generator is `scripts/gen-data.mjs`; the seed
+vocabulary is `data/vocab.json`; the parsers come from the vendored module
+`vendor/velvarr/prose-parse.mjs`. Everything runs on CPU with node >= 20 and
+zero npm deps. No member data enters the data: every performer, studio and
+title is invented, and tag names are public provider metadata.
+
+## Vocabulary (`data/vocab.json`)
+
+- `tags`: provider tag names with the catalogs that publish them
+  (`tpdb`, `stashdb`). Harvested from every `candidates[].name` in
+  `tests/fixtures/prose-repair-gold.jsonl`, then widened with a curated list
+  of common adult-catalog tags in provider naming style.
+- `excludeWords`: normalized lowercase tag forms. Harvested from every
+  include and exclude value in `tests/fixtures/prose-gold.jsonl`, then
+  widened with curated forms. The draft templates use this pool for include
+  and exclude values alike.
+- `performers`: 58 invented names across four scripts (Latin, Cyrillic,
+  Greek, Japanese katakana). Names stay as typed.
+- `studios`: 40 invented studio, site and network names.
+- `titlePhrases`: 30 invented, mainstream-safe title-word phrases.
+- `fillers`: 10 polite fragments ("please", "tonight"). Templates append
+  them; no expected value ever cites them.
+
+## Draft suite
+
+Each line is one chat pair: system = `proseSystemMessage(today)`, user =
+the generated request, assistant = the expected draft as compact JSON with
+the keys in fixture order (`type`, `titleWords`, `include`, `exclude`,
+`performers`, `studios`, `followedPerformers`, `year`, `date`, `sort`,
+`skipped`).
+
+A line composes 1 to 5 feature clauses. Each clause is a template family;
+every source it emits is a substring of its own fragment, so sources stay
+exact substrings of the full text. The families:
+
+- `type`: "movies only", "feature films only", "movies and scenes together".
+- `titleWords`: "anything titled X", "with the title \"X\"" (the quoted form
+  keeps the quotes in the source, per the fixture convention).
+- `include`: 1 to 3 AND terms; one term holds 1 to 3 OR alternatives
+  ("blondes or redheads", "rimming or ass licking"). Member wording maps to
+  the catalog tag form ("old men" to "older man", "tattooed" to "tattoos",
+  plurals to singular).
+- `exclude`: "without X", "no X", "nothing with X", "skip the rough ones".
+- `performers`: 1 to 3 invented names, "and" gives mode `all`, "or" gives
+  mode `any`. Names keep their script and spelling.
+- `studios`: "from X", "by X"; with children via "including all sub-sites",
+  "and its subsidiaries", "with child studios", "the whole X network".
+- `followedPerformers`: "my performers", "performers I follow".
+- `year`: one year, decades ("the 2010s", "the 90s"), ranges
+  ("between 2015 and 2018"). Years stay in 1970..2026.
+- `date`: "before March 2020" is `<` `2020-03-01`, "after 2018" is `>`
+  `2018-12-31`, "since 2020" is `>=` `2020-01-01`, ISO forms with
+  `<`, `<=`, `>`, `>=`, `=`, and fixed holidays ("Christmas Day 2023" is `=`
+  `2023-12-25`). Whole years never land in `date`.
+- relative dates: "this year", "last year", "last month", "the past 30
+  days". One `today` serves the whole line. About 80% of lines use the
+  frozen `2026-06-01`; the rest use a nearby date from a fixed pool, and the
+  expected values resolve against that date.
+- `sort`: recency, duration, title, trending, popularity, created, updated,
+  relevance, with directions only where the wording gives one. The key
+  `date` is never emitted.
+- `skipped`: ratings, length limits, video quality, price (`not_a_filter`)
+  and vague wishes (`unclear`).
+
+## Repair suite
+
+Each line is one chat pair: system = `proseRepairSystemMessage()`, user =
+`proseRepairUserMessage(request, items)`, assistant = `{"picks":[...]}` as
+compact JSON. A request holds 1 to 3 phrases, each with its own candidates
+and expected picks. The phrase comes from a vocabulary tag with a small
+decoration ("x stuff", "x focused"). The case kinds:
+
+- direct: candidates hold the right tag, sometimes its same-concept partners
+  from other catalogs (for example `Blowjob` and `Blow Job`), plus
+  confusables drawn from gold co-occurrence, then shared words. Expected
+  picks are only the concept's own candidates, at most 3, spelled exactly as
+  listed.
+- empty: no candidate fits. The candidate list never contains the tag, its
+  concept partners, or any tag that shares a word with it, so the model
+  never sees a right answer marked wrong.
+- contradiction: the request context rules a candidate out, and the context
+  clause is part of the request text ("two guys together, none of that boy
+  girl stuff" expects no picks; "girls only tonight" may turn `Boy/Girl`
+  into `Girl/Girl`).
+- A quarter of the phrases carry 10 to 25 candidates, the production cap.
+
+## Paraphrase policy
+
+`--paraphraser URL` turns on an optional local rewording pass. The generator
+POSTs OpenAI-style `/chat/completions` to that server and rewords only the
+surface text; the expected JSON stays untouched. The prompt lists the source
+and skipped spans, and the model must copy them character for character. Any
+failure (HTTP error, timeout, a lost span, a text over 300 characters) falls
+back to the template text. No external paid service is contacted.
+
+## Validation
+
+A pair is written only when all checks pass; failures are counted and
+dropped:
+
+- draft: `parseProseDraft` accepts the expected draft and deep-equals it;
+  every source and skipped text is an exact substring of the text; all
+  strings are at most 300 characters; all lists hold at most 10 items;
+  years stay in 1970..2026; dates parse; the sort key is never `date`.
+- repair: `parseProseRepair` over the candidates reproduces the expected
+  tags exactly; every phrase is a substring of the request; picks are
+  candidates of the same phrase; at most 6 phrases, 25 candidates, 3 picks;
+  empty cases offer no word-sharing tag.
+- one concept never appears twice in a line, and never in include and
+  exclude alike.
+
+## Near-duplicate rule
+
+Normalize a text: lowercase, strip punctuation, collapse whitespace. Drop a
+line when its token set equals an accepted one or the Jaccard similarity is
+at least 0.8. The draft suite compares on the request text, the repair suite
+on the request; both compare against the gold fixtures first and against the
+accepted lines of the same run.
+
+## Reproduction
+
+Run from this directory (`<build>` = the `.build-prose` worktree directory):
+
+    cd <build>
+    node scripts/gen-data.mjs --vocab data/vocab.json \
+      --gold-dir ../tests/fixtures \
+      --out-draft data/train-draft.jsonl --out-repair data/train-repair.jsonl \
+      --seed 42
+
+Defaults: 800 draft lines, 300 repair lines; the script's own default seed is
+`20260601`, but the checked-in data uses `--seed 42` as documented in the
+README. Add
+`--draft-count`, `--repair-count`, `--paraphraser http://127.0.0.1:8080`,
+`--paraphraser-model local` as needed. The run prints the per-suite counts
+(generated, validated, dropped-by-validation, dropped-by-dedupe, paraphrased)
+to stderr. With no `--paraphraser` the run needs no network. The checked-in
+`data/train-draft.jsonl` and `data/train-repair.jsonl` are the output of the
+command above; rerunning it with the same seed reproduces them byte for byte.

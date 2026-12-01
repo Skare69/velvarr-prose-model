@@ -1,0 +1,65 @@
+[
+  {
+    "id": "qwen2.5-0.5b-instruct",
+    "hf_repo": "Qwen/Qwen2.5-0.5B-Instruct",
+    "license": "Apache-2.0",
+    "params": "0.49B",
+    "approx_gguf_q4_km_gb": 0.48,
+    "status": "candidate",
+    "notes": "Primary target: fastest host expected to clear every quality bar, well under the 1.2 GB download gate. Train this one first."
+  },
+  {
+    "id": "qwen2.5-1.5b-instruct",
+    "hf_repo": "Qwen/Qwen2.5-1.5B-Instruct",
+    "license": "Apache-2.0",
+    "params": "1.54B",
+    "approx_gguf_q4_km_gb": 1.13,
+    "status": "candidate",
+    "notes": "Backup in the same family and chat template, with more quality headroom. Q4_K_M GGUF ~1.13 GB sits just under the 1.2 GB download gate; only train it if a bar fails on the 0.5B."
+  },
+  {
+    "id": "smollm2-1.7b-instruct",
+    "hf_repo": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "license": "Apache-2.0",
+    "params": "1.71B",
+    "approx_gguf_q4_km_gb": 1.09,
+    "status": "candidate",
+    "notes": "Backup from a different family (ChatML template, same masking approach). Q4_K_M GGUF ~1.09 GB is under the download gate; warm latency runs slower than Qwen 1.5B at similar size."
+  },
+  {
+    "id": "smollm2-360m-instruct",
+    "hf_repo": "HuggingFaceTB/SmolLM2-360M-Instruct",
+    "license": "Apache-2.0",
+    "params": "0.36B",
+    "approx_gguf_q4_km_gb": 0.25,
+    "status": "candidate",
+    "notes": "Latency floor: the fastest host time of this list, useful for measuring the p95 budget even though quality likely misses the F1 and exact-field bars at 360M. Measure before discounting."
+  },
+  {
+    "id": "inkling-2-mini",
+    "hf_repo": "thinkingmachines/Inkling-2-Mini",
+    "license": "Apache-2.0",
+    "params": "~26.4B (MoE)",
+    "approx_gguf_q4_km_gb": 16.0,
+    "status": "not measured",
+    "notes": "Repo id verified live on Hugging Face; ~20 GB bf16 checkpoint. Not measured because it fails two gates before any eval can run: the Q4_K_M GGUF is ~16 GB, far above the 1.2 GB download gate, and llama-server RSS would sit far above the 2 GB gate."
+  },
+  {
+    "id": "qwen2.5-3b-instruct",
+    "hf_repo": "Qwen/Qwen2.5-3B-Instruct",
+    "license": "Qwen Research License (not Apache-2.0/MIT)",
+    "params": "3.09B",
+    "approx_gguf_q4_km_gb": 1.93,
+    "status": "excluded",
+    "notes": "Excluded by license: the Qwen Research License is not Apache-2.0/MIT and blocks publishing a public fine-tune. Would also clear the 1.2 GB download gate only with margin, but the license alone decides it."
+  },
+  {
+    "id": "llama-3.2-1b-instruct",
+    "hf_repo": "meta-llama/Llama-3.2-1B-Instruct",
+    "license": "Llama 3.2 Community License (not Apache-2.0/MIT)",
+    "params": "1.24B",
+    "approx_gguf_q4_km_gb": 0.79,
+    "status": "excluded",
+    "notes": "Excluded by license: the Llama Community License is not Apache-2.0/MIT and carries naming and use restrictions for a public fine-tune."
+  }
+]

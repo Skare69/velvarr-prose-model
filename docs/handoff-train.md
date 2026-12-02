@@ -43,6 +43,10 @@ Both print a summary and exit 0 when clean.
 
 ## 2. Train the primary candidate (the long step)
 
+On a host with an NVIDIA GPU, install the CUDA torch wheel instead of the
+CPU wheel (`--index-url https://download.pytorch.org/whl/cu130`): this step
+then takes minutes, not hours. See `docs/train-plan.md`, "Compute behavior".
+
 ```bash
 .venv/bin/python scripts/train-lora.py \
   --draft-data data/train-draft.jsonl \

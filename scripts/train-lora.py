@@ -33,6 +33,16 @@ def parse_args():
     p.add_argument("--grad-accum", type=int, default=4)
     p.add_argument("--seq-len", type=int, default=2048)
     p.add_argument("--eval-fraction", type=float, default=0.05)
+    p.add_argument("--dtype", choices=("auto", "bf16", "fp32"), default="auto",
+                   help="'auto' picks bf16 on CUDA, or on CPU only when torch reports native "
+                        "CPU bf16 support; on CPUs without bf16 vector units (avx512_bf16/AMX) "
+                        "that math is emulated and ~50x slower than fp32, so pass fp32 there")
+    p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto",
+                   help="'auto' uses CUDA when torch sees a GPU, else CPU. CPU-only hosts "
+                        "without a GPU keep the original CPU-only behavior")
+    p.add_argument("--threads", type=int, default=0,
+                   help="torch threads; 0 uses all logical CPUs. On SMT hosts physical "
+                        "cores are faster for GEMM (12 of 24 measured ~1.7x)")
     p.add_argument("--seed", type=int, default=42)
     return p.parse_args()
 
@@ -176,10 +186,18 @@ def main():
         print(f"note: {n_trunc} rows exceeded seq_len={args.seq_len} and were "
               "left-truncated (masked prefix cut; supervised JSON tail kept)")
 
-    use_bf16 = is_torch_bf16_cpu_available()
+    if args.device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    else:
+        device = args.device
+    if args.dtype == "auto":
+        use_bf16 = device == "cuda" or (device == "cpu" and is_torch_bf16_cpu_available())
+    else:
+        use_bf16 = args.dtype == "bf16"
     dtype = torch.bfloat16 if use_bf16 else torch.float32
-    torch.set_num_threads(os.cpu_count() or 1)
-    print(f"precision: {'bfloat16' if use_bf16 else 'float32'}, "
+    if device == "cpu":
+        torch.set_num_threads(args.threads or (os.cpu_count() or 1))
+    print(f"precision: {'bfloat16' if use_bf16 else 'float32'}, device: {device}, "
           f"torch threads: {torch.get_num_threads()}")
 
     model = AutoModelForCausalLM.from_pretrained(
@@ -213,6 +231,7 @@ def main():
         gradient_accumulation_steps=args.grad_accum,
         num_train_epochs=args.epochs,
         learning_rate=args.lr,
+        use_cpu=(device == "cpu"),  # transformers 4.57 treats bf16 as GPU-only unless use_cpu
         bf16=use_bf16,
         gradient_checkpointing=True,
         gradient_checkpointing_kwargs={"use_reentrant": False},
@@ -256,6 +275,7 @@ def main():
             "eval_rows": len(eval_ds),
             "truncated_rows": n_trunc,
             "precision": "bfloat16" if use_bf16 else "float32",
+            "device": device,
             "seq_len": args.seq_len,
             "epochs": args.epochs,
             "lr": args.lr,

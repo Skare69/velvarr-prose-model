@@ -67,8 +67,13 @@ types without paying for padding on the short draft rows. Rows longer than
 the limit are left-truncated: the supervised assistant JSON sits at the end,
 so truncation cuts only masked prompt tokens and no supervised token is lost.
 
-Compute behavior: bf16 when the CPU supports it (`AVX512_BF16`/AMX), else
-fp32; `torch.set_num_threads(os.cpu_count())`; gradient checkpointing with
+Compute behavior: `--device auto` uses CUDA when torch sees a GPU, and CPU
+otherwise. `--dtype auto` picks bf16 on CUDA. On CPU it picks bf16 only when
+the CPU has native bf16 vector units (`AVX512_BF16` or AMX). Otherwise fp32:
+a CPU without those units runs bf16 math in emulation, about 50x slower than
+fp32 (measured 1.3 vs 105 GFLOPS on a Zen 3 host), so pass `--dtype fp32`
+there. `--threads 0` uses all logical CPUs; on SMT hosts physical cores are
+faster for GEMM, so pass the physical count. Gradient checkpointing with
 `use_reentrant=False`; LoRA targets every attention and MLP projection
 (`q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj`), which the
 Llama-family blocks of Qwen2.5 and SmolLM2 share. On a 4-core host the 0.5B

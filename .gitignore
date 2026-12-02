@@ -5,3 +5,5 @@ models/
 __pycache__/
 *.pyc
 eval-output.log
+llama.cpp/
+eval-gguf.log

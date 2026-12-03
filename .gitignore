@@ -7,3 +7,4 @@ __pycache__/
 eval-output.log
 llama.cpp/
 eval-gguf.log
+eval-output*.log

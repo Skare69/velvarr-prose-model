@@ -7,6 +7,43 @@ vocabulary is `data/vocab.json`; the parsers come from the vendored module
 zero npm deps. No member data enters the data: every performer, studio and
 title is invented, and tag names are public provider metadata.
 
+## v2 changes (gold-eval diagnosis, this revision)
+
+The first gold-set eval failed the same bars for the 0.5B and the 1.5B
+(Qwen2.5), with these measured causes:
+
+- include taught the surface form, not the catalog form: `genInclude` built
+  the expected value with `cited(member, member)` and dropped the canonical
+  value the `[member, value]` pairs carry (the plan promised "plurals to
+  singular"; the code did not do it). Fix: emit `cited(value, member)`, as
+  `genExclude` already does.
+- surface coverage was narrow: 12 plural pairs, 4 twists. Fix: a wider
+  surface map (adjective and participle forms: `tattoos`/`tattooed`,
+  `piercings`/`pierced`, `uniform`/`uniformed`, `daddy`/`daddies`,
+  `outdoors`/`outdoor`), used by include and exclude alike, with a higher
+  non-identity share.
+- "only X" placement: gold says "only asian ones", "only Blue Row Network
+  content" and means include; no template taught it. Fix: include and
+  studio templates gain "only X (ones|content|scenes|videos)" forms, and
+  exclude never uses "only".
+- repair prior: a pick with empty tags was 52% of training picks (empty and
+  contradiction parts), while no training row taught a multi-tag pick from
+  one phrase (9% multi-tag came from same-concept partners only). Gold wants
+  phrase-to-tag inference ("pov bj" to `POV` + `Blowjob`) and two or three
+  tags per phrase. Fix: direct 61%, compound 12% (two single-word tag names
+  in one phrase, both expected), abbreviation 7% (`Blow Job` to `bj`, table
+  limited to tags the vocab holds), empty 10%, contradiction 10%.
+
+Follow-up (v3, after the v2 eval): the draft model still missed bare-mention
+phrasings ("the ones in stockings", "by the pool", "amateur stuff"), truncated
+multi-term noun phrases ("asian lesbians in latex" gave two of three terms),
+and put performer names under exclude ("any video with X or Y"). Added:
+include templates for those phrasings, a composed noun-phrase family for
+2-3 terms (gap words "in"/"with"/space plus an optional decor noun),
+performer templates "any video with X or Y" and "videos with X or Y", and
+studio templates "X and nothing else" / "X only".
+
+
 ## Vocabulary (`data/vocab.json`)
 
 - `tags`: provider tag names with the catalogs that publish them
@@ -78,6 +115,12 @@ decoration ("x stuff", "x focused"). The case kinds:
   confusables drawn from gold co-occurrence, then shared words. Expected
   picks are only the concept's own candidates, at most 3, spelled exactly as
   listed.
+- compound: the phrase names two tags ("lesbian massage", "pov and milf");
+  both tags are candidates and both are expected picks, with confusables
+  present. Teaches one phrase to two or three tags.
+- abbreviation: the phrase uses the short form ("bj stuff") and the
+  expected pick is the full tag name (`Blow Job`). The abbreviation table
+  holds only pairs the vocabulary supports ("Blow Job" to `bj`).
 - empty: no candidate fits. The candidate list never contains the tag, its
   concept partners, or any tag that shares a word with it, so the model
   never sees a right answer marked wrong.

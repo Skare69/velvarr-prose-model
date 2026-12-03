@@ -105,7 +105,9 @@ const tokenSet = (s) =>
   new Set(
     s
       .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+      // strip punctuation without a space, like verify-dataset.mjs and the
+      // plan's "strip punctuation": "pantyhose-free" glues to one token
+      .replace(/[^\p{L}\p{N}\s]/gu, "")
       .split(/\s+/)
       .filter(Boolean),
   );
@@ -288,8 +290,32 @@ const PLURAL_MEMBER = new Map(
     ["latina", "latinas"], ["milf", "milfs"], ["cougar", "cougars"],
     ["twink", "twinks"], ["condom", "condoms"], ["nurse", "nurses"],
     ["maid", "maids"], ["amateur", "amateurs"], ["teen", "teens"],
+    ["daddy", "daddies"], ["lesbian", "lesbians"], ["outdoors", "outdoor"],
+    ["tattoos", "tattooed"], ["piercings", "pierced"], ["uniform", "uniformed"],
+    ["threesome", "threesomes"],
   ].map(([v, m]) => [v, m]),
 );
+// Member-wording templates for include clauses; identity stays the majority
+// so the frag reads naturally, the rest teach placement ("only asian ones"
+// is an include, never an exclude).
+const INCLUDE_TEMPLATES = [
+  (f) => f,
+  (f) => f,
+  (f) => f,
+  (f) => `only ${f}`,
+  (f) => `only ${f} ones`,
+  (f) => `${f} content`,
+  (f) => `just ${f} videos`,
+  (f) => `the ${f} ones`,
+  (f) => `the ones in ${f}`,
+  (f) => `by the ${f}`,
+  (f) => `${f} stuff`,
+];
+// v3: several include terms in one noun phrase, the way gold composes them
+// ("asian lesbians in latex", "amateur pool parties"); each member stays an
+// exact substring of the composed frag.
+const INCLUDE_GAPS = [" ", " in ", " with "];
+const INCLUDE_DECOR = ["content", "parties", "scenes", "sessions", "ones", ""];
 const TWISTS = [
   ["old men", "older man"],
   ["young guy", "twink"],
@@ -367,7 +393,7 @@ function genInclude() {
     if (chance(0.35)) memberPairs = pick(OR_GROUPS);
     else {
       const value = pick(WORD_POOL);
-      const member = chance(0.5) ? (PLURAL_MEMBER.get(value) ?? value) : value;
+      const member = chance(0.55) ? (PLURAL_MEMBER.get(value) ?? value) : value;
       memberPairs = [[member, value]];
     }
     built.push(memberPairs);
@@ -375,7 +401,10 @@ function genInclude() {
   const frags = [];
   const apply = (d) => {
     for (const memberPairs of built) {
-      const alts = memberPairs.map(([m]) => cited(m, m));
+      // The expected value is the catalog form; the source stays the member
+      // wording, an exact substring of the frag (v2: the old code emitted
+      // cited(member, member), which taught the surface form as the value).
+      const alts = memberPairs.map(([m, v]) => cited(v ?? m, m));
       d.include.push({ alternatives: alts });
     }
   };
@@ -384,9 +413,19 @@ function genInclude() {
     // terms only: every alternative source must stay inside the frag)
     const flat = built.map((p) => p[0][0]);
     frags.push(`the ones tagged ${flat.map((m) => `"${m}"`).join(" and ")}`);
+  } else if (terms >= 2 && built.every((p) => p.length === 1) && chance(0.25)) {
+    // v3 gold style: terms juxtaposed in one noun phrase
+    // ("asian lesbians in latex", "amateur pool parties")
+    const members = built.map((p) => p[0][0]);
+    let frag = members[0];
+    for (let i = 1; i < members.length; i++)
+      frag += pick(INCLUDE_GAPS) + members[i];
+    const decor = pick(INCLUDE_DECOR);
+    if (decor) frag += ` ${decor}`;
+    frags.push(frag);
   } else {
     for (const memberPairs of built)
-      frags.push(memberPairs.map(([m]) => m).join(" or "));
+      frags.push(pick(INCLUDE_TEMPLATES)(memberPairs.map(([m]) => m).join(" or ")));
   }
   return { frag: frags.join(", "), apply };
 }
@@ -398,6 +437,8 @@ const EXCLUDE_TEMPLATES = [
   (m) => `nothing with ${m}`,
   (m) => `but not ${m}`,
   (m) => `exclude ${m}`,
+  (m) => `minus ${m}`,
+  (m) => `${m}-free`,
 ];
 const EXCLUDE_PLURAL_OK = ["rough", "group", "solo", "anal", "toys"];
 
@@ -413,7 +454,7 @@ function genExclude() {
       value = v;
     } else {
       value = pick(WORD_POOL);
-      member = chance(0.4) ? (PLURAL_MEMBER.get(value) ?? value) : value;
+      member = chance(0.55) ? (PLURAL_MEMBER.get(value) ?? value) : value;
     }
     let frag;
     if (chance(0.1) && EXCLUDE_PLURAL_OK.includes(value))
@@ -445,6 +486,8 @@ function genPerformers() {
     (ns) => ns.join(" or "),
     (ns) => (ns.length === 2 ? `either ${ns[0]} or ${ns[1]}` : ns.join(" or ")),
     (ns) => (ns.length === 2 ? `${ns[0]} or ${ns[1]}, either works` : ns.join(" or ")),
+    (ns) => `any video with ${ns.join(" or ")}`,
+    (ns) => `videos with ${ns.join(" or ")}`,
   ];
   const frag =
     n === 1
@@ -483,7 +526,9 @@ function genStudios() {
     wcSource = src;
   } else {
     frag = names.length === 1
-      ? pick([`from ${names[0]}`, `by ${names[0]}`, `released by ${names[0]}`])
+      ? pick([`from ${names[0]}`, `by ${names[0]}`, `released by ${names[0]}`,
+          `only ${names[0]} content`, `just ${names[0]} videos`,
+          `${names[0]} and nothing else`, `${names[0]} only`])
       : `from ${names.join(" or ")}`;
   }
   return {
@@ -986,14 +1031,86 @@ function repairContradiction() {
   return pick(variants)();
 }
 
+/** Compound case: one phrase names two single-word tags; both candidates
+ * are offered and both are expected picks, with confusables present. */
+function repairCompound() {
+  const pool = TAGS.filter((t) => !t.name.includes(" "));
+  const first = pick(pool);
+  const second = pick(pool.filter((t) => t.key !== first.key
+    && conceptOf(first.name) !== conceptOf(t.name)
+    && !shareWords(first.name, t.name)));
+  if (!second) return null;
+  const banned = new Set([
+    first.key, second.key,
+    ...groupMembers(conceptOf(first.name)), ...groupMembers(conceptOf(second.name)),
+    ...wordSharingKeys(first).filter((k) => k !== second.key),
+    ...wordSharingKeys(second).filter((k) => k !== first.key),
+  ]);
+  const candidates = shuffle([
+    first, second,
+    ...confusablesOf(pick([first.key, second.key]), [...banned], int(1, 3))
+      .filter((k) => !banned.has(k)).map((k) => tagByKey.get(k)),
+  ]);
+  const phrase = pick(PHRASE_DECOR)(`${fold(first.name)} ${fold(second.name)}`);
+  const request = pick(REQUEST_TEMPLATES)(phrase);
+  return {
+    request,
+    phrase,
+    candidates,
+    expectedTags: [first.name, second.name],
+    kind: "compound",
+    sourceKey: `${first.key}+${second.key}`,
+  };
+}
+
+const REPAIR_ABBREVS = [
+  ["Blow Job", "bj"],
+  ["Double Penetration", "dp"],
+];
+
+/** Abbreviation case: the phrase uses the short form, the expected pick is
+ * the full tag name, with its same-concept partners and confusables around. */
+function repairAbbrev() {
+  const [tagName, short] = pick(REPAIR_ABBREVS);
+  const tag = tagByKey.get(fold(tagName));
+  if (!tag) return null;
+  const partners = groupMembers(conceptOf(tag.name))
+    .filter((k) => k !== tag.key)
+    .map((k) => tagByKey.get(k))
+    .filter(Boolean);
+  const banned = new Set([tag.key, ...partners.map((p) => p.key)]);
+  const candidates = shuffle([
+    tag, ...partners,
+    ...confusablesOf(tag.key, [...banned], int(2, 4))
+      .filter((k) => !banned.has(k)).map((k) => tagByKey.get(k)),
+  ]);
+  const phrase = pick(PHRASE_DECOR)(short);
+  const request = pick(REQUEST_TEMPLATES)(phrase);
+  return {
+    request,
+    phrase,
+    candidates,
+    expectedTags: [tag.name],
+    kind: "abbrev",
+    sourceKey: tag.key,
+  };
+}
+
 function genRepairCase() {
   const roll = rng();
   const parts = [];
   const n = roll < 0.6 ? 1 : roll < 0.9 ? 2 : 3;
   for (let i = 0; i < n; i++) {
     const kindRoll = rng();
+    // v2 mix: empty answers were 52% of picks in v1 and the model learned
+    // "emit the phrase, leave tags empty"; gold wants inference and
+    // multi-tag picks. Compound and abbreviation teach both.
     const part =
-      kindRoll < 0.6 ? repairDirect() : kindRoll < 0.85 ? repairEmpty() : repairContradiction();
+      kindRoll < 0.61 ? repairDirect()
+      : kindRoll < 0.73 ? repairCompound()
+      : kindRoll < 0.80 ? repairAbbrev()
+      : kindRoll < 0.90 ? repairEmpty()
+      : repairContradiction();
     if (part === null) return null;
     parts.push(part);
   }

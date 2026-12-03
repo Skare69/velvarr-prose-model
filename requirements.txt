@@ -2,10 +2,12 @@
 # Pinned ranges that stay mutually compatible: transformers 4.51+ brings
 # eval_strategy and bf16-on-CPU; peft 0.14+ matches it; trl 0.17+ and
 # accelerate 0.34+ work across that line.
-# Note: scripts/export-gguf.py additionally needs the `gguf` package for
-# llama.cpp's convert_hf_to_gguf.py (see docs/train-plan.md, export chain).
+# Note: scripts/export-gguf.py additionally needs the `gguf` package and
+# `sentencepiece` for llama.cpp's convert_hf_to_gguf.py (see docs/train-plan.md,
+# export chain).
 torch>=2.3,<3.0
 transformers>=4.51,<5.0
 peft>=0.14,<0.20
 trl>=0.17,<0.30
 accelerate>=0.34,<2.0
+sentencepiece>=0.2,<0.3

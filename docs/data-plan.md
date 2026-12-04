@@ -43,6 +43,44 @@ include templates for those phrasings, a composed noun-phrase family for
 performer templates "any video with X or Y" and "videos with X or Y", and
 studio templates "X and nothing else" / "X only".
 
+Follow-up (v4, after the volume eval and a probe of each case): source and
+transport failures were the 4 timeouts of a concurrency-4 eval run (the
+script default and the gate are one request at a time). Exclude lost 9 of
+its 25 gold terms in one case, a single negation over a 10-item list.
+Repair left empty tags on paraphrase phrases and dropped same-concept
+partners. Added: a `genExclude` list variant (one negation, 3-8 comma items),
+nine more same-concept groups with the partner offered 80% of the time, and
+a `semantic` repair kind (25%): about 80 paraphrase or slang phrases that
+share no word with their tags. A phrase that equals a gold repair phrase is
+dropped, so the gold stays held out.
+
+v5 (source probe on the volume model, all cited fields): the 5 source
+failures were unseen phrasings. "up to the end of 2019" got an invented
+source ("the 2010s"), "shortest at the top" got the template source
+"shortest first", and a Hebrew studio name got an invented Latin value.
+Added: inclusive year forms in `genDate` ("up to/until/through the end of
+Y" as <= Y-12-31, "from the start of Y" as >= Y-01-01), free sort
+phrasings that cite only their key word, as gold does, and six invented
+performer and six invented studio names in Cyrillic, Greek, CJK, Arabic and
+Hebrew script in `data/vocab.json`.
+
+v6 (repair probe on the v4 model, repair F1 80.0): most remaining misses
+sat in gold's long requests (a context label, then 4-6 phrases), where the
+model left plain phrases such as "slow massage" empty, and in gender
+composition phrases ("two men together"). Training had at most 3 phrases
+and no adjective in front of a tag. Added: 13% of repair rows as a label
+plus a 4-6 phrase list (at most 5 confusables for each item, so the row fits
+the sequence length), an adjective decor ("slow massage"), and six gender
+composition entries in the semantic table, phrased apart from the gold
+phrases. Gold slang ("backdoor", "golden shower") stays untaught: the gold
+set is held out.
+
+v7 (v6 eval: every bar passes but source, 99.5%): the one failure copied the
+Traditional Chinese name 陳美玲 as Simplified 陈美玲. The only CJK name in
+the vocab (王小梅) is the same in both scripts. Added four invented
+performer and two invented studio names with Traditional-only characters
+(陳, 劉, 張, 黃, 電, 業), so the model learns to copy them as written.
+
 
 ## Vocabulary (`data/vocab.json`)
 

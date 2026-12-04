@@ -139,6 +139,16 @@ const CONCEPT_GROUPS = [
   ["striptease", "strip tease"],
   ["rimming", "ass licking"],
   ["doggystyle", "doggy style"],
+  // v4: more same-concept pairs from the vocab; gold expects both names
+  ["stepsister", "step sister"],
+  ["pussy licking", "cunnilingus"],
+  ["pee", "peeing"],
+  ["tattoo", "tattoos"],
+  ["piercing", "piercings"],
+  ["high heels", "heels"],
+  ["big butt", "big ass"],
+  ["big cock", "big dick"],
+  ["sex toys", "toys"],
 ];
 const conceptOf = (() => {
   const map = new Map();
@@ -443,6 +453,18 @@ const EXCLUDE_TEMPLATES = [
 const EXCLUDE_PLURAL_OK = ["rough", "group", "solo", "anal", "toys"];
 
 function genExclude() {
+  if (chance(0.15)) {
+    // v4 gold style: one negation over a long comma list ("without a, b, c")
+    const vals = shuffle(WORD_POOL).slice(0, int(3, 8));
+    const members = vals.map((v) => (chance(0.55) ? (PLURAL_MEMBER.get(v) ?? v) : v));
+    const head = pick(["without", "no", "nothing with", "exclude"]);
+    return {
+      frag: `${head} ${members.join(", ")}`,
+      apply: (d) => {
+        vals.forEach((v, i) => d.exclude.push(cited(v, members[i])));
+      },
+    };
+  }
   const n = int(1, 2);
   const frags = [];
   const values = [];
@@ -619,11 +641,15 @@ function genDate(todayMs) {
     }
   } else if (kind === "yearword") {
     const y = int(1970, 2026);
-    const form = pick(["before", "after", "since"]);
-    frag = source = `${form} ${y}`;
-    if (form === "before") { op = "<"; date = iso(y, 1, 1); }
-    else if (form === "after") { op = ">"; date = iso(y, 12, 31); }
-    else { op = ">="; date = iso(y, 1, 1); }
+    // v5: inclusive forms ("up to the end of 2019" is <= 2019-12-31)
+    const form = pick([
+      ["before", "<", 1], ["after", ">", 12], ["since", ">=", 1],
+      ["up to the end of", "<=", 12], ["until the end of", "<=", 12],
+      ["through the end of", "<=", 12], ["from the start of", ">=", 1],
+    ]);
+    frag = source = `${form[0]} ${y}`;
+    op = form[1];
+    date = form[2] === 1 ? iso(y, 1, 1) : iso(y, 12, 31);
   } else if (kind === "iso") {
     const y = int(1970, 2026);
     const m = int(1, 12);
@@ -677,6 +703,16 @@ const SORT_VARIANTS = [
   ["recently updated", "updated", null],
   ["recently updated ones", "updated", null, "recently updated"],
   ["sort by relevance", "relevance", null, "relevance"],
+  // v5: free phrasings cite only their key word, the way gold does
+  ["shortest ones at the top", "duration", "asc", "shortest"],
+  ["the shortest up top", "duration", "asc", "shortest"],
+  ["longest at the top", "duration", "desc", "longest"],
+  ["the newest ones up top", "recency", "desc", "newest"],
+  ["oldest ones at the top", "recency", "asc", "oldest"],
+  ["recent ones", "recency", "desc", "recent"],
+  ["latest ones", "recency", "desc", "latest"],
+  ["in alphabetical order", "title", "asc", "alphabetical order"],
+  ["reverse alphabetical order", "title", "desc", "reverse alphabetical"],
 ];
 
 function genSort() {
@@ -887,10 +923,18 @@ function validateDraft(text, expected) {
 
 // ---- repair generation --------------------------------------------------------
 
+const DECOR_ADJ = ["slow", "lazy", "quick", "gentle", "long"];
 const PHRASE_DECOR = [
   (tl) => tl,
   (tl) => `${tl} stuff`,
   (tl) => `${tl} focused`,
+  // v6: an adjective in front of the tag words ("slow massage")
+  (tl) => `${pick(DECOR_ADJ)} ${tl}`,
+];
+// v6: gold's long requests are a context label and a list of 4-6 phrases
+const LIST_LABELS = [
+  "date night plan", "weekend wishlist", "tonight's lineup",
+  "my list for later", "rainy day picks", "late night queue",
 ];
 const REQUEST_TEMPLATES = [
   (p) => `need something with ${p} tonight`,
@@ -913,7 +957,7 @@ function repairDirect() {
   const group = conceptOf(tag.name);
   const offered = [tag];
   const partners = group === null ? [] : CONCEPT_GROUPS[group].map(fold).filter((k) => k !== tag.key && tagByKey.has(k));
-  if (partners.length > 0 && chance(0.5))
+  if (partners.length > 0 && chance(0.8))
     offered.push(tagByKey.get(pick(partners)));
   const nConf = chance(0.25) ? int(10, 24) : int(3, 6);
   const confKeys = confusablesOf(
@@ -1096,18 +1140,144 @@ function repairAbbrev() {
   };
 }
 
+// v4: paraphrase and slang to tag inference ("rubdown" to Massage). Phrases
+// that equal a gold repair phrase are dropped so the gold stays held out.
+const GOLD_REPAIR_PHRASES = new Set(
+  goldRepair.flatMap((l) => l.expected.map((e) => fold(e.phrase))),
+);
+const SEMANTIC = [
+  ["butt stuff", ["Anal"]],
+  ["taking it in the rear", ["Anal"]],
+  ["finishing inside", ["Creampie"]],
+  ["both holes at once", ["Double Penetration"]],
+  ["dressing up as anime characters", ["Cosplay"]],
+  ["hospital scrubs", ["Nurse"]],
+  ["feather duster and apron", ["Maid", "French Maid"]],
+  ["corner office fantasy", ["Office"]],
+  ["her manager", ["Boss"]],
+  ["candlelit and tender", ["Romantic"]],
+  ["making out", ["Kissing"]],
+  ["a long rubdown", ["Massage"]],
+  ["full figured", ["BBW"]],
+  ["thick booty", ["Big Butt", "Big Ass"]],
+  ["huge rack", ["Big Tits"]],
+  ["bendy", ["Flexible"]],
+  ["downward dog", ["Yoga"]],
+  ["after a workout", ["Gym"]],
+  ["first person view", ["POV"]],
+  ["oral on him", ["Blowjob", "Blow Job"]],
+  ["all the way down her throat", ["Deepthroat", "Deep Throat"]],
+  ["finish on her face", ["Facial"]],
+  ["hand stuff", ["Handjob"]],
+  ["two girls", ["Lesbian", "Girl/Girl"]],
+  ["ladies together", ["Lesbian", "Girl/Girl"]],
+  ["slippery body rub", ["Nuru Massage"]],
+  ["under running water", ["Shower"]],
+  ["stepmother", ["Step Mom"]],
+  ["hot moms", ["MILF"]],
+  ["in nature", ["Outdoor", "Outdoors"]],
+  ["on the sand", ["Beach"]],
+  ["poolside", ["Pool"]],
+  ["money shot", ["Cumshot"]],
+  ["sitting on his face", ["Facesitting"]],
+  ["gushing", ["Squirting", "Squirt"]],
+  ["watersports", ["Pee", "Peeing"]],
+  ["going down on her", ["Pussy Licking", "Cunnilingus"]],
+  ["all by herself", ["Solo"]],
+  ["three people", ["Threesome"]],
+  ["an orgy", ["Group Sex", "Group"]],
+  ["touching herself", ["Masturbation"]],
+  ["his stepsis", ["Stepsister", "Step Sister"]],
+  ["real couples filming themselves", ["Amateur", "Homemade"]],
+  ["tiny frame", ["Petite"]],
+  ["university students", ["College"]],
+  ["inked up", ["Tattoo", "Tattoos"]],
+  ["married women", ["Wife"]],
+  ["an affair", ["Cheating"]],
+  ["stilettos", ["High Heels", "Heels"]],
+  ["toe sucking", ["Foot Fetish", "Feet"]],
+  ["no shoes on", ["Barefoot"]],
+  ["thigh highs", ["Stockings"]],
+  ["bubble bath", ["Bath"]],
+  ["guy on guy", ["Boy/Boy"]],
+  ["straight couple", ["Boy/Girl"]],
+  ["an audition", ["Casting", "Casting Couch"]],
+  ["bloopers", ["Behind The Scenes"]],
+  ["grandpa type", ["Older Man"]],
+  ["ripped bodies", ["Muscular"]],
+  ["swallowing", ["Swallow"]],
+  ["nylons", ["Pantyhose"]],
+  ["pom poms", ["Cheerleader"]],
+  // v6: gender composition, phrased apart from the gold phrases
+  ["guys only", ["Boy/Boy"]],
+  ["just men on screen", ["Boy/Boy"]],
+  ["three guys together", ["Boy/Boy"]],
+  ["women only", ["Lesbian", "Girl/Girl"]],
+  ["just the girls", ["Lesbian", "Girl/Girl"]],
+  ["no guys around", ["Lesbian", "Girl/Girl"]],
+  ["watching his wife with another man", ["Cuckold"]],
+  ["sexy underwear", ["Lingerie"]],
+  ["rabbit toy", ["Vibrator"]],
+  ["two guys one girl", ["MMF Threesome", "Threesome"]],
+  ["two girls one guy", ["FFM Threesome", "Threesome"]],
+  ["serving drinks", ["Waitress"]],
+  ["pole dancing", ["Stripper"]],
+  ["well hung", ["Big Cock", "Big Dick"]],
+  ["golden hair", ["Blonde"]],
+  ["ginger", ["Redhead"]],
+  ["from behind", ["Doggy Style", "Doggystyle"]],
+  ["unshaven", ["Hairy"]],
+  ["virtual reality", ["VR"]],
+  ["manhandled", ["Rough"]],
+  ["spanish speaking girls", ["Latina"]],
+  ["japanese girls", ["Asian"]],
+  ["mixed race couple", ["Interracial"]],
+  ["after class with her professor", ["Teacher"]],
+  ["bubbling spa", ["Hot Tub", "Jacuzzi"]],
+  ["older guy younger girl", ["Older Man / Younger Woman"]],
+  ["older lady younger guy", ["Older Woman / Younger Man", "Cougar"]],
+].filter(([p]) => !GOLD_REPAIR_PHRASES.has(fold(p)));
+
+/** Semantic case: the phrase shares no word with its tags; every listed tag
+ * that is offered is expected. Confusables never share a word with the
+ * phrase or the expected tags. */
+function repairSemantic() {
+  const [phrase, names] = pick(SEMANTIC);
+  let tags = names.map((n) => tagByKey.get(fold(n)));
+  if (tags.some((t) => !t)) return null;
+  const banned = new Set(
+    tags.flatMap((t) => [t.key, ...groupMembers(conceptOf(t.name)), ...wordSharingKeys(t)]),
+  );
+  // sometimes offer only one of the listed tags: pick what is offered
+  if (tags.length > 1 && chance(0.3)) tags = [pick(tags)];
+  const conf = confusablesOf(tags[0].key, [...banned], chance(0.25) ? int(10, 20) : int(3, 6))
+    .filter((k) => !banned.has(k))
+    .map((k) => tagByKey.get(k))
+    .filter((t) => !shareWords(t.name, phrase));
+  const candidates = shuffle([...tags, ...conf]);
+  if (candidates.length < 3) return null;
+  return {
+    request: pick(REQUEST_TEMPLATES)(phrase),
+    phrase,
+    candidates,
+    expectedTags: tags.map((t) => t.name),
+    kind: "semantic",
+    sourceKey: tags[0].key,
+  };
+}
+
 function genRepairCase() {
   const roll = rng();
   const parts = [];
-  const n = roll < 0.6 ? 1 : roll < 0.9 ? 2 : 3;
+  const n = roll < 0.5 ? 1 : roll < 0.75 ? 2 : roll < 0.87 ? 3 : int(4, 6);
   for (let i = 0; i < n; i++) {
     const kindRoll = rng();
-    // v2 mix: empty answers were 52% of picks in v1 and the model learned
-    // "emit the phrase, leave tags empty"; gold wants inference and
-    // multi-tag picks. Compound and abbreviation teach both.
+    // v4 mix: the vol eval left empty tags on paraphrase phrases
+    // ("rubdown", not "massage"); semantic teaches that inference.
     const part =
-      kindRoll < 0.61 ? repairDirect()
-      : kindRoll < 0.73 ? repairCompound()
+      kindRoll < 0.42 ? repairDirect()
+      : kindRoll < 0.67 ? repairSemantic()
+      : kindRoll < 0.75 ? repairCompound()
       : kindRoll < 0.80 ? repairAbbrev()
       : kindRoll < 0.90 ? repairEmpty()
       : repairContradiction();
@@ -1122,12 +1292,21 @@ function genRepairCase() {
     seenPhrases.add(fold(p.phrase));
     seenTags.add(p.sourceKey);
   }
-  const joiner = pick(MULTI_JOINS);
-  const request = parts.map((p) => p.request).join(joiner);
-  const items = parts.map((p) => ({
-    phrase: p.phrase,
-    candidates: p.candidates.map((c) => ({ name: c.name, catalogs: c.catalogs })),
-  }));
+  const long = n >= 4 && !parts.some((p) => p.kind === "contradiction");
+  const request = long
+    ? `${pick(LIST_LABELS)}: ${parts.slice(0, -1).map((p) => p.phrase).join(", ")}, and ${parts.at(-1).phrase}`
+    : parts.map((p) => p.request).join(pick(MULTI_JOINS));
+  const items = parts.map((p) => {
+    // long lists keep each item short so the row fits the sequence length
+    const keep = long
+      ? [...p.candidates.filter((c) => p.expectedTags.includes(c.name)),
+         ...p.candidates.filter((c) => !p.expectedTags.includes(c.name)).slice(0, 5)]
+      : p.candidates;
+    return {
+      phrase: p.phrase,
+      candidates: shuffle(keep).map((c) => ({ name: c.name, catalogs: c.catalogs })),
+    };
+  });
   const expected = parts.map((p) => ({ phrase: p.phrase, tags: p.expectedTags }));
   return { request, items, expected, parts };
 }

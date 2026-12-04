@@ -201,12 +201,16 @@ run_suite() { # $1 = bodies file, $2 = label, $3 = stats out file
 
 # ---- 1. request bodies first (no server running yet) ----------------------
 echo "benchmark: generating request bodies from $GOLD_DIR" >&2
+# request-bodies.mjs prints {text, today|items, body}; llama-server takes
+# only the chat body, so keep .body, one JSON object per line.
+BODY_ONLY='require("readline").createInterface({ input: process.stdin })
+  .on("line", (l) => { if (l.trim()) console.log(JSON.stringify(JSON.parse(l).body)); });'
 if ! node "$SCRIPT_DIR/request-bodies.mjs" draft --gold-dir "$GOLD_DIR" \
-  > "$TMP_DIR/draft.jsonl"; then
+  | node -e "$BODY_ONLY" > "$TMP_DIR/draft.jsonl"; then
   die "request-bodies.mjs draft failed"
 fi
 if ! node "$SCRIPT_DIR/request-bodies.mjs" repair --gold-dir "$GOLD_DIR" \
-  > "$TMP_DIR/repair.jsonl"; then
+  | node -e "$BODY_ONLY" > "$TMP_DIR/repair.jsonl"; then
   die "request-bodies.mjs repair failed"
 fi
 [ -s "$TMP_DIR/draft.jsonl" ] || die "no draft bodies generated"
@@ -227,7 +231,9 @@ VERSION_LINE="$("$LLAMA_SERVER" --version 2>/dev/null | head -n 1 || true)"
 # ---- 3. cold load with peak-RSS sampling ----------------------------------
 echo "benchmark: starting llama-server (cold load)" >&2
 t_start="$(now_s)"
-"$LLAMA_SERVER" -m "$GGUF" --port "$PORT" --host 127.0.0.1 --threads "$THREADS" &
+# -c 4096: the default is the model's full context (32k for Qwen2.5), whose KV
+# cache alone adds about 900 MiB; every gold request fits in 4096 tokens.
+"$LLAMA_SERVER" -m "$GGUF" --port "$PORT" --host 127.0.0.1 --threads "$THREADS" -c 4096 &
 SERVER_PID=$!
 start_sampler "$SERVER_PID" "$TMP_DIR/peak-kb.txt"
 wait_health "$SERVER_PID"
@@ -270,7 +276,7 @@ PAIRS_WALL="$(elapsed "$t_pairs_start" "$t_pairs_end")"
   echo "gguf_size_mib: $GGUF_MIB"
   echo "sha256: $GGUF_SHA"
   echo "llama-server: $VERSION_LINE"
-  echo "threads: $THREADS warmup_calls: $WARMUP port: $PORT"
+  echo "threads: $THREADS ctx: 4096 warmup_calls: $WARMUP port: $PORT"
   echo "cold_load_s: $COLD_LOAD"
   echo "peak_rss_mib: $PEAK_MIB"
   cat "$TMP_DIR/stats-draft.txt"

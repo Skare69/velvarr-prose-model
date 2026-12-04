@@ -111,8 +111,11 @@ The benchmark does these steps in this order:
 
 1. Generates the request bodies from the gold fixtures with
    `scripts/request-bodies.mjs`, before any server starts.
-2. Starts llama-server and measures the cold load, from process start to
-   the first 200 answer of `/health`.
+2. Starts llama-server with `-c 4096` and measures the cold load, from
+   process start to the first 200 answer of `/health`. Without `-c`, the
+   server takes the model's full context (32k for Qwen2.5), and that KV
+   cache adds about 900 MiB of RSS. Every gold request fits in 4096 tokens.
+   Velvarr's bundled llama-server must start with the same `-c 4096`.
 3. Samples the RSS of the whole llama-server process tree every 200 ms
    during the load and one warm call, and reports the peak sum in MiB.
 4. Replays every draft case, then every repair case, one request at a
@@ -139,7 +142,7 @@ The GGUF passes on a host only when every gate holds:
 | Gate | Limit |
 | --- | --- |
 | GGUF file size | <= 1.2 GB (1200000000 bytes) |
-| llama-server peak RSS (load + one warm call) | <= 2 GB (2048 MiB) |
+| llama-server peak RSS (load + one warm call, `-c 4096`) | <= 2 GB (2048 MiB) |
 | Warm p95 per call, each suite | <= 10 s |
 | Schema-invalid replies | 0 |
 | Refusals | 0 |

@@ -52,7 +52,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-"$LLAMA_SERVER" -m "$GGUF" --port "$PORT" --host 127.0.0.1 --threads "$THREADS" &
+# Same server context as scripts/benchmark.sh and Velvarr's bundled server.
+"$LLAMA_SERVER" -m "$GGUF" --port "$PORT" --host 127.0.0.1 --threads "$THREADS" -c 4096 &
 SERVER_PID=$!
 
 # /health answers 503 while the model loads and 200 when ready. Stop early
